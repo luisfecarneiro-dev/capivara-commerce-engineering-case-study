@@ -1,0 +1,18 @@
+# This repository publishes documentation only.
+.DS_Store
+Thumbs.db
+*.log
+*.env
+*.env.*
+!.env.example
+node_modules/
+.tmp/
+tmp/
+__pycache__/
+*.pem
+*.key
+*.p12
+*.sqlite
+*.db
+secrets/
+private/
