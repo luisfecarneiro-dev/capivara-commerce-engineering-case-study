@@ -1,12 +1,83 @@
-# Capivara Lanches — Estudo de Caso de Engenharia de Software
+![Capivara Lanches · 07Dev](cover.png)
 
-**Sistemas transacionais · E-commerce para alimentação · PostgreSQL · Segurança · Qualidade de software**
+**Português** · [English](README.en.md) &nbsp; / &nbsp; [Luís Felipe Carneiro](https://github.com/luisfecarneiro-dev/luisfecarneiro-dev) · [07Dev](https://07devpagerp.com.br) · [Produto](https://capivaralanches.app.br)
 
-[English version](README.en.md) · [Aplicação pública](https://capivaralanches.app.br) · [07Dev](https://07devpagerp.com.br) · [GitHub do desenvolvedor](https://github.com/luisfecarneiro-dev)
+# Dois cliques, quantos pedidos?
 
-> **Este repositório é um estudo de caso técnico, não o código-fonte do cliente.** Todo o material foi redigido de forma independente para demonstrar análise de requisitos, decisões de arquitetura, problemas de engenharia e evidências registradas de validação. Nenhum código proprietário, informação de pedidos ou configuração operacional está incluído.
+O restaurante precisa preparar o pedido uma vez, mesmo se a conexão cair depois do checkout. Desenhei o fluxo para reconhecer tentativas repetidas e recalcular os preços no servidor.
 
-## Resumo
+![A resposta do pedido 42 se perde. Ao repetir a mesma chave, o cliente recebe a referência 42.](flow-pt.gif)
+
+[Ver sequência estática](flow-pt.png) · Ilustração com dados fictícios.
+
+**Papel:** desenvolvimento full stack pela **07Dev**, da análise e modelagem de regras de negócio à interface responsiva, backend, integração com PostgreSQL, mecanismos de proteção, implantação e documentação operacional.
+
+> O aceite de 26/08/2026 registrou 215 testes unitários e de contrato aprovados. A contagem vem do relatório interno daquela versão. Não houve nova execução da suíte privada neste estudo.
+
+## Como funciona
+
+### A resposta se perdeu depois da compra
+
+O cliente tenta de novo com a mesma chave. Neste cenário o pedido já foi gravado. Devolver a mesma referência evita uma segunda venda.
+
+```mermaid
+sequenceDiagram
+  participant C as Cliente
+  participant A as Servidor
+  participant B as Banco
+  C->>A: Finalizar com chave K
+  A->>A: Recalcular e validar
+  A->>B: Gravar pedido e itens
+  B-->>A: Pedido 42
+  A--xC: Resposta perdida
+  C->>A: Repetir com chave K
+  A->>B: Consultar K
+  B-->>A: Pedido 42
+  A-->>C: Mesma referência
+```
+
+<details>
+<summary><strong>Preço e disponibilidade</strong></summary>
+
+O carrinho exibe uma estimativa. Na confirmação, o servidor consulta catálogo, adicionais e regras de entrega antes de aceitar a compra.
+
+```mermaid
+flowchart TD
+  A["Itens e opções"] --> B["Consultar catálogo atual"]
+  B --> C["Recalcular adicionais e frete"]
+  C --> D{"Itens disponíveis?"}
+  D -->|Sim| E["Verificar chave do pedido"]
+  D -->|Não| F["Informar conflito"]
+```
+
+</details>
+
+<details>
+<summary><strong>Disputa pela mesma mesa</strong></summary>
+
+Este é um cenário de validação. Duas leituras do QR podem partir de uma mesa livre. A persistência precisa impedir duas reservas incompatíveis.
+
+```mermaid
+sequenceDiagram
+  participant A as Pessoa A
+  participant M as Mesa
+  participant B as Pessoa B
+  A->>M: Pedir reserva
+  B->>M: Pedir reserva
+  M-->>A: Reserva aceita
+  M-->>B: Conflito
+  A->>M: Solicitar conta
+  Note over A,M: Equipe conclui o fechamento
+```
+
+</details>
+
+## Análise técnica completa
+
+<details>
+<summary>Contexto, arquitetura, decisões e evidências</summary>
+
+### Resumo
 
 **Capivara Lanches / Chalezinho do Capivara** é uma aplicação comercial de cardápio digital e gestão de pedidos desenvolvida para um estabelecimento de alimentação em Minas Gerais. A solução contempla catálogo, seleção de opções e adicionais, carrinho, pedidos para entrega e retirada, atendimento por mesa/QR, acompanhamento de pedidos e operações internas de cozinha e gestão.
 
@@ -16,13 +87,13 @@
 
 **Estado da evidência:** o documento privado de aceite **v1.0.0 (26/08/2026)** registra validação de fluxos comerciais, implantação e **215 testes unitários/de contrato**. Commits posteriores documentam correções de isolamento de tracking, resolução de sessões de mesa e tratamento de erros de rate limit. **Não foi feita nova execução de CI, testes ou auditoria ao vivo para este estudo de caso.**
 
-## Problema de engenharia
+### Problema de engenharia
 
 Um pedido não é apenas uma lista de produtos no navegador. Preços, adicionais, estoque, frete, disponibilidade e transições de status precisam ser consistentes mesmo se o cliente atualizar a página, repetir uma requisição, trocar de dispositivo ou enfrentar uma conexão instável. Para pedidos em mesa, duas pessoas podem tentar reservar a mesma sessão; na cozinha, alterações de estado devem ser rastreáveis.
 
 O desenvolvimento priorizou **regras de negócio no servidor, idempotência, limites de acesso e recuperação operacional** — não somente a aparência do cardápio.
 
-## Visão de arquitetura
+### Visão de arquitetura
 
 ```mermaid
 flowchart TD
@@ -37,7 +108,7 @@ flowchart TD
 
 *Diagrama conceitual, sem topologia interna, segredos, endpoints protegidos ou dados reais.*
 
-## Três decisões de engenharia
+### Três decisões de engenharia
 
 1. **O servidor decide o preço.** Subtotal, adicionais, taxas e disponibilidade são validados novamente durante o checkout. O total enviado pelo navegador não é uma fonte confiável.
 2. **Pedidos têm proteção contra duplicação.** O contrato documenta uso de chave de idempotência e gravação transacional. Uma tentativa repetida não deve criar várias vendas equivalentes.
@@ -45,7 +116,7 @@ flowchart TD
 
 Veja os documentos sobre [confiabilidade de pedidos](docs/04-order-consistency.md), [mesas e QR](docs/05-table-sessions.md) e [decisões arquiteturais](docs/03-decisions.md).
 
-## Evidências e limites
+### Evidências e limites
 
 | Evidência no repositório privado | Interpretação responsável |
 | --- | --- |
@@ -55,6 +126,8 @@ Veja os documentos sobre [confiabilidade de pedidos](docs/04-order-consistency.m
 | Correções posteriores de tracking/RLS e sessões de mesa | Mostram investigação e manutenção pós-release; não implicam ausência de outros bugs |
 
 Não são divulgados números de vendas, conversão, disponibilidade, receitas ou impacto financeiro, pois não foram verificados para esta publicação.
+
+</details>
 
 ## Navegue pelo estudo de caso
 
@@ -78,5 +151,14 @@ Este estudo **não** disponibiliza código executável do sistema comercial, cre
 
 A marca é citada apenas para identificar o projeto e seu endereço público; imagens, depoimentos e métricas comerciais dependeriam de autorização específica do estabelecimento.
 
-**Autor:** Luís Felipe Guimarães Isaías Carneiro — Desenvolvedor Full Stack / 07Dev  
-**Consolidação:** 11 de outubro de 2026 · [Aviso de propriedade e confidencialidade](NOTICE.md)
+Demonstração independente em memória com dados fictícios. Execute com Node.js 24.
+
+```sh
+node --test demo.test.mjs
+```
+
+---
+
+**Luís Felipe Guimarães Isaías Carneiro** · [07Dev](https://07devpagerp.com.br) · [Autoria e uso](NOTICE.md)
+
+Outros estudos · [NexoLumi CRM](https://github.com/luisfecarneiro-dev/nexolumi-engineering-study-case) · [Take Burguer & João Gastrobar](https://github.com/luisfecarneiro-dev/take-joao-case-study) · [Glamour Acessórios](https://github.com/luisfecarneiro-dev/glamour-acessorios-case-study) · [Olhar Sem Barreiras](https://github.com/luisfecarneiro-dev/olhar-sem-barreiras-case-study)
